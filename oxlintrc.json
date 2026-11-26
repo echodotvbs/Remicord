@@ -138,6 +138,7 @@
                 "src/main/themes/index.ts",
                 "src/main/utils/crxToZip.ts",
                 "src/plugins/shikiCodeblocks.desktop/previewExample.tsx",
+                "src/userplugins/**",
                 "src/utils/apng.ts",
                 "src/utils/intlHash.ts",
                 "browser/userscript.meta.js"
