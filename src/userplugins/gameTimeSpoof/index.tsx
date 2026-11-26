@@ -22,7 +22,10 @@ import { analyticsBlocked } from "./conflicts";
 import { openGameBrowser } from "./GameBrowser";
 import { cancelCredit } from "./job";
 import { notify } from "./notify";
+import { openReport } from "./report";
+import type { RunEntry } from "./runLog";
 import { ReportedGame, reportPlaytime } from "./science";
+import { openSessionTest } from "./SessionTest";
 
 const logger = new Logger("GameTimeSpoof");
 
@@ -43,6 +46,7 @@ const REPORT_INTERVAL = 10 * 60_000;
 const MAX_REPORT = REPORT_INTERVAL + 2 * 60_000;
 const FAKE_PID_BASE = 0x7f000001;
 const LOAD_RETRY_MS = 60_000;
+const MAX_LOAD_RETRY_MS = 15 * 60_000;
 
 export const settings = definePluginSettings({
     games: {
@@ -88,9 +92,14 @@ export const settings = definePluginSettings({
         default: null as SeenBadges | null,
         description: ""
     },
+    runLog: {
+        type: OptionType.CUSTOM,
+        default: [] as RunEntry[],
+        description: ""
+    },
     reportRealGames: {
         type: OptionType.BOOLEAN,
-        description: "While Discord's analytics are blocked (by NoTrack or similar), Discord stops counting the games you really play. This reports them itself so their time still counts. Turn it off to send nothing for real games.",
+        description: "While NoTrack blocks Discord's analytics with its badge tracking option off, Discord stops counting the games you really play. This reports them itself so their time still counts. Turn it off to send nothing for real games.",
         default: true,
         onChange: () => updateRealTracking()
     }
@@ -108,6 +117,8 @@ let active = false;
 let generation = 0;
 let trackRealPlay = false;
 let rotationTimer: ReturnType<typeof setInterval> | undefined;
+let rotationRun = 0;
+let loadFailures = 0;
 let reportTimer: ReturnType<typeof setInterval> | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let lastTick = 0;
@@ -127,31 +138,45 @@ export function loadDetectable() {
 const parseGames = (value: string) => value.split(",").map(s => s.trim()).filter(Boolean);
 const isFakePid = (pid: number | undefined) => pid != null && pid >= FAKE_PID_BASE && pid % 2 === 1;
 
-async function rotate() {
+// A rotation still waiting on the game list must not write a game once rotation was changed or turned off.
+async function rotate(announce = false) {
     if (!active) return;
+    const run = rotationRun;
+    const current = () => active && run === rotationRun;
     try {
         const { favorites, games, rotation } = settings.store;
         if (rotation === "random") {
-            const apps = (await loadDetectable()).filter(a => a.cover_image_hash && a.id !== games.trim());
-            if (active && apps.length) settings.store.games = apps[Math.floor(Math.random() * apps.length)].id;
-        } else if (favorites.length) {
-            const ids = new Set((await loadDetectable()).map(a => a.id));
-            const valid = favorites.filter(id => ids.has(id));
-            if (active && valid.length) settings.store.games = valid[(valid.indexOf(games.trim()) + 1) % valid.length];
+            const apps = (await loadDetectable()).filter(a => a.id !== games.trim());
+            if (current() && apps.length) settings.store.games = apps[Math.floor(Math.random() * apps.length)].id;
+            return;
         }
+        const ids = new Set(favorites.length ? (await loadDetectable()).map(a => a.id) : []);
+        const valid = favorites.filter(id => ids.has(id));
+        if (!current()) return;
+        if (valid.length) settings.store.games = valid[(valid.indexOf(games.trim()) + 1) % valid.length];
+        else if (announce) notify("Rotation has no favorites to switch to. Star games in the Game Browser to add them.", "critical");
+        else logger.warn("Rotation has no favorites to switch to");
     } catch (e) {
-        logger.error("Couldn't switch games", e);
+        if (current()) logger.error("Couldn't switch games", e);
     }
 }
 
 function updateRotation(switchNow: boolean) {
     clearInterval(rotationTimer);
     rotationTimer = undefined;
+    rotationRun++;
     if (!active) return;
     const { rotation, favorites, games, rotateMinutes } = settings.store;
     if (rotation === "off") return;
-    if (switchNow || rotation === "favorites" && !favorites.includes(games.trim())) rotate();
-    rotationTimer = setInterval(rotate, rotateMinutes * 60_000);
+    if (switchNow || !games.trim() || rotation === "favorites" && !favorites.includes(games.trim())) rotate(switchNow);
+    rotationTimer = setInterval(() => rotate(), rotateMinutes * 60_000);
+}
+
+// Stopping a game while rotation runs would only last until the next switch, so Stop turns rotation off too.
+export function stopRotation() {
+    if (settings.store.rotation === "off") return false;
+    settings.store.rotation = "off";
+    return true;
 }
 
 function resolveApp(apps: DetectableApp[], entry: string) {
@@ -198,6 +223,8 @@ function makeFakeGame(app: DetectableApp, index: number): FakeGame {
         isLauncher: false
     };
 }
+
+const withoutFakes = (games: RunningGame[]) => games.filter(g => !isFakePid(g.pid));
 
 function withFakes(games: RunningGame[] = []) {
     const fakeIds = new Set(fakeGames.map(g => g.id));
@@ -250,7 +277,7 @@ function dispatchChange(added: RunningGame[], removed: RunningGame[]) {
         type: "RUNNING_GAMES_CHANGE",
         added,
         removed,
-        games: original ? RunningGameStore.getRunningGames() : RunningGameStore.getRunningGames().filter(g => !isFakePid(g.pid)),
+        games: original ? RunningGameStore.getRunningGames() : withoutFakes(RunningGameStore.getRunningGames()),
         __gameTimeSpoof: true
     });
 }
@@ -300,10 +327,14 @@ async function apply() {
     } catch (e) {
         if (run !== generation || !active) return;
         logger.error("Failed to fetch detectable games", e);
-        notify("GameTimeSpoof couldn't load Discord's game list. It'll try again in a minute.", "critical");
-        retryTimer = setTimeout(() => run === generation && apply(), LOAD_RETRY_MS);
+        // One notice per outage; retries back off so a long outage doesn't flood the notification log.
+        if (!loadFailures) notify("GameTimeSpoof couldn't load Discord's game list. It'll keep trying in the background.", "critical");
+        const delay = Math.min(LOAD_RETRY_MS * 2 ** loadFailures, MAX_LOAD_RETRY_MS);
+        loadFailures++;
+        retryTimer = setTimeout(() => run === generation && apply(), delay);
         return;
     }
+    loadFailures = 0;
     if (run !== generation || !active) return;
 
     const resolved: DetectableApp[] = [];
@@ -364,11 +395,13 @@ function restart() {
     const key = parseGames(settings.store.games).join(",").toLowerCase();
     if (key === appliedKey) return;
     appliedKey = key;
+    // A new game list from the user is a fresh attempt, so a failure gets its own notice and a short retry.
+    loadFailures = 0;
     clear();
     apply();
 }
 
-// Real games are only reported while Discord's own analytics are blocked, and only if the user wants it.
+// Real games are only reported while Discord's own game reports are blocked, and only if the user wants it.
 function updateRealTracking() {
     const on = active && analyticsBlocked && settings.store.reportRealGames;
     if (on === trackRealPlay) return;
@@ -384,9 +417,26 @@ export default definePlugin({
     authors: [{ name: "nolifepops", id: 221807880053981184n }],
     settings,
 
+    // Spoofed games are reported by tick() alone, so Discord's own heartbeats must never include them.
+    patches: [
+        {
+            find: "processSessionChanges(){",
+            replacement: {
+                match: /(processSessionChanges\(\){let \i=)(\i\.\i\.getRunningGames\(\))/,
+                replace: "$1$self.withoutFakes($2)"
+            }
+        }
+    ],
+
+    withoutFakes,
+
     settingsAboutComponent: () => (
         <>
-            <Button onClick={openGameBrowser}>Open Game Browser</Button>
+            <div className="vc-gts-about-buttons">
+                <Button onClick={openGameBrowser}>Open Game Browser</Button>
+                <Button variant="secondary" onClick={openReport}>Copy Report</Button>
+                <Button variant="secondary" onClick={openSessionTest}>Test Session Lengths</Button>
+            </div>
             <Paragraph>
                 Game names must match an entry in <Link href="https://discord.com/api/v9/applications/detectable">Discord's detectable games list</Link>. Press Ctrl+F on that page to search it.
             </Paragraph>
@@ -419,6 +469,8 @@ export default definePlugin({
         clearInterval(reportTimer);
         clearInterval(badgeTimer);
         rotationTimer = reportTimer = badgeTimer = undefined;
+        rotationRun++;
+        loadFailures = 0;
         const index = FluxDispatcher._interceptors.indexOf(interceptor);
         if (index !== -1) FluxDispatcher._interceptors.splice(index, 1);
         reportElapsed([...realGames.values()]);
