@@ -45,6 +45,7 @@ jobs:
                       fi
 
                       git checkout --theirs pnpm-lock.yaml && git add pnpm-lock.yaml
+                     git checkout --ours README.md 2>/dev/null && git add README.md
                   fi
 
                   git diff --cached --name-only --diff-filter=A HEAD -- .github/workflows | xargs -r git rm -qf
