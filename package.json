@@ -24,7 +24,6 @@
         "dev": "pnpm watch",
         "watchWeb": "pnpm buildWeb --watch",
         "generateDevsList": "tsx scripts/generateDevsList.ts",
-        "updUP": "tsx scripts/updateUsrPlugins.ts",
         "generatePluginJson": "tsx scripts/generatePluginList.ts",
         "generateEquicordPluginJson": "tsx scripts/generatePluginList.ts --equicord",
         "generateVencordPluginJson": "tsx scripts/generatePluginList.ts --vencord",
@@ -51,7 +50,6 @@
         "@vap/core": "catalog:",
         "@vap/shiki": "catalog:",
         "@vencord/monaco-editor": "catalog:",
-        "degit": "^3.10.0",
         "fflate": "catalog:",
         "gifenc": "catalog:",
         "gifuct-js": "catalog:",
@@ -59,8 +57,9 @@
         "jsqr": "catalog:",
         "nanoid": "catalog:",
         "native-file-system-adapter": "catalog:",
-        "virtual-merge": "^1.0.1",
-        "yaml-js": "catalog:"
+        "yaml-js": "catalog:",
+        "degit": "^3.10.0",
+        "virtual-merge": "^1.0.1"
     },
     "devDependencies": {
         "@electron/asar": "catalog:",
@@ -91,11 +90,10 @@
         "tsx": "catalog:",
         "type-fest": "catalog:",
         "typescript": "catalog:",
-        "typescript-transform-paths": "catalog:",
-        "zip-local": "catalog:"
+        "typescript-transform-paths": "catalog:"
     },
     "engines": {
         "node": ">=22"
     },
-    "packageManager": "pnpm@12.23.0"
+    "packageManager": "pnpm@12.28.0"
 }
