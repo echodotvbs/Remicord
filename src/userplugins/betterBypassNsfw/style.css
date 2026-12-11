@@ -1,0 +1,13 @@
+/* reveal spoilers regardless of hashed class suffix */
+[class*="spoilerContent"] {
+    color: var(--text-normal) !important;
+    background: transparent !important;
+}
+[class*="spoilerContent"] [class*="spoilerOverlay"],
+[class*="spoilerOverlay"] {
+    display: none !important;
+}
+[class*="spoilerContent"]::before,
+[class*="spoilerContent"]::after {
+    display: none !important;
+}
