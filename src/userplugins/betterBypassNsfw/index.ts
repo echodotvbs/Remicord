@@ -4,21 +4,20 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { definePluginSettings, Settings } from "@api/Settings";
+import { definePluginSettings } from "@api/Settings";
 import { Devs } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
-import { findByProps } from "@webpack";
 import { ChannelStore, FluxDispatcher, GuildStore, UserStore } from "@webpack/common";
 
-import { ADULT, GATED_RE, PLUGIN_NAME, PREDICTED_ADULT, SPOOF_BUILD, SUPER_PROPERTIES_OVERRIDE, toProxy } from "./shared";
+import { ADULT, MAX_SCAN, PLUGIN_NAME, PREDICTED_ADULT, SPOOF_BUILD, toProxy } from "./shared";
 import managedStyle from "./style.css?managed";
 
 let dispatching = false;
-let dismissTimer: any;
+let dismissTimer: ReturnType<typeof setTimeout> | undefined;
 let gateObserver: MutationObserver | undefined;
-const clicked = new WeakSet<Element>();
+const clicked = new WeakSet<HTMLElement>();
 
-/*userflags*/
+/* user flags */
 
 function forceUser(user: any): void {
     if (!user) return;
@@ -43,22 +42,7 @@ function applySelf(): void {
     }
 }
 
-/*opject settings*/
-
-function sweepSettings(): void {
-    if (!settings.store.spoofAgeStatus) return;
-    try {
-        const us = findByProps("getUserSettings");
-        const s: any = us?.getUserSettings?.();
-        if (!s) return;
-        if ("explicitMediaRedaction" in s) s.explicitMediaRedaction = false;
-        if (s.textAndImages) s.textAndImages.explicitMediaRedaction = false;
-        if ("messageRequests" in s) s.messageRequests = true;
-        if ("discoverableContentPreview" in s) s.discoverableContentPreview = true;
-    } catch { }
-}
-
-/*gates*/
+/* gates */
 
 function sweepGuild(guild: any): void {
     if (!settings.store.bypassGuildGate || !guild) return;
@@ -76,7 +60,7 @@ function sweepChannel(ch: any): void {
     } catch { }
 }
 
-/*scanversion flag and proxy*/
+/* scan version flag and proxy */
 
 function forceMessage(msg: any): void {
     if (!msg) return;
@@ -104,18 +88,18 @@ function forceBatch(msgs: any): void {
     for (const m of msgs) forceMessage(m);
 }
 
-/*auto dim*/
+/* auto dismiss */
 
 const GATE_TEXT = /^(continue|verify|let'?s go|start verification|i'?m 18|yes, i'?m 18)$/i;
 
 function dismissGates(): void {
     if (!settings.store.dismissGates || !document.body) return;
-    for (const b of document.querySelectorAll("button, [role=button]")) {
+    for (const b of document.querySelectorAll("button, [role=button]") as NodeListOf<HTMLElement>) {
         if (clicked.has(b)) continue;
         const t = b.textContent?.trim();
         if (t && GATE_TEXT.test(t)) {
             clicked.add(b);
-            (b as HTMLElement).click();
+            b.click();
         }
     }
 }
@@ -125,7 +109,7 @@ function scheduleDismiss(): void {
     dismissTimer = setTimeout(() => { dismissTimer = undefined; dismissGates(); }, 250);
 }
 
-/*header spoof*/
+/* header spoof */
 
 function pathOf(url: string): string {
     if (!url.startsWith("http")) return url.split(/[?#]/)[0];
@@ -140,7 +124,6 @@ function channelIsNsfw(id: string): boolean {
         if (!ch) return false;
         if (ch.nsfw) return true;
         if (ch.parent_id && ChannelStore.getChannel(ch.parent_id)?.nsfw) return true;
-        if (typeof ch.isGuildStageVoice === "function" && ch.isGuildStageVoice()) return true;
     } catch { }
     return false;
 }
@@ -171,9 +154,16 @@ function needsOldBuild(path: string, method: string, url: string): boolean {
     return false;
 }
 
+/* spoiler reveal toggle lives on a body class so the setting reacts instantly */
+
+function applySpoilerClass(): void {
+    if (typeof document === "undefined") return;
+    document.body?.classList.toggle("bnb-reveal-spoilers", settings.store.revealSpoilers);
+}
+
 const settings = definePluginSettings({
     showAttachment: { type: OptionType.BOOLEAN, description: "Strip media/embed redaction and scan gating", default: true },
-    revealSpoilers: { type: OptionType.BOOLEAN, description: "Reveal spoilers automatically", default: true },
+    revealSpoilers: { type: OptionType.BOOLEAN, description: "Reveal spoilers automatically", default: true, onChange: applySpoilerClass },
     spoofAgeStatus: { type: OptionType.BOOLEAN, description: "Force adult age status and nsfwAllowed", default: true },
     bypassGuildGate: { type: OptionType.BOOLEAN, description: "Hide guild 18+ markers and join gate", default: true },
     dismissGates: { type: OptionType.BOOLEAN, description: "Auto-click Continue/Verify on age modals", default: true },
@@ -196,18 +186,13 @@ export default definePlugin({
         try {
             const data = JSON.parse(atob(encoded));
             if (String(data.client_build_number) === String(SPOOF_BUILD)) return encoded;
-            return btoa(JSON.stringify({ ...data, ...SUPER_PROPERTIES_OVERRIDE }));
+            return btoa(JSON.stringify({ ...data, client_build_number: SPOOF_BUILD }));
         } catch { return encoded; }
     },
 
-    spoofing() { return Settings.plugins[PLUGIN_NAME]?.enabled !== false; },
-
     start() {
-        (globalThis as any).__BetterNsfwBypassShow = () => settings.store.showAttachment;
-
         FluxDispatcher.subscribe("CONNECTION_OPEN", this.onReady);
         FluxDispatcher.subscribe("CURRENT_USER_UPDATE", this.onUser);
-        FluxDispatcher.subscribe("USER_SETTINGS_UPDATE", this.onSettings);
         FluxDispatcher.subscribe("GUILD_CREATE", this.onGuild);
         FluxDispatcher.subscribe("GUILD_UPDATE", this.onGuild);
         FluxDispatcher.subscribe("CHANNEL_CREATE", this.onChannel);
@@ -217,7 +202,8 @@ export default definePlugin({
         FluxDispatcher.subscribe("MESSAGE_UPDATE", this.onMessage);
 
         if (settings.store.spoofAgeStatus) applySelf();
-        sweepSettings();
+
+        applySpoilerClass();
 
         if (settings.store.dismissGates && typeof MutationObserver !== "undefined") {
             gateObserver = new MutationObserver(scheduleDismiss);
@@ -227,10 +213,8 @@ export default definePlugin({
     },
 
     stop() {
-        delete (globalThis as any).__BetterNsfwBypassShow;
         FluxDispatcher.unsubscribe("CONNECTION_OPEN", this.onReady);
         FluxDispatcher.unsubscribe("CURRENT_USER_UPDATE", this.onUser);
-        FluxDispatcher.unsubscribe("USER_SETTINGS_UPDATE", this.onSettings);
         FluxDispatcher.unsubscribe("GUILD_CREATE", this.onGuild);
         FluxDispatcher.unsubscribe("GUILD_UPDATE", this.onGuild);
         FluxDispatcher.unsubscribe("CHANNEL_CREATE", this.onChannel);
@@ -241,11 +225,11 @@ export default definePlugin({
         gateObserver?.disconnect();
         gateObserver = undefined;
         if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = undefined; }
+        if (typeof document !== "undefined") document.body?.classList.remove("bnb-reveal-spoilers");
     },
 
-    onReady() { if (settings.store.spoofAgeStatus) applySelf(); sweepSettings(); },
+    onReady() { if (settings.store.spoofAgeStatus) applySelf(); },
     onUser(e: any) { if (settings.store.spoofAgeStatus && e?.user) forceUser(e.user); },
-    onSettings() { sweepSettings(); },
     onGuild(e: any) { if (e?.guild) sweepGuild(e.guild); },
     onChannel(e: any) { if (e?.channel) sweepChannel(e.channel); },
     onLoad(e: any) { if (settings.store.showAttachment) forceBatch(e?.messages); },
@@ -253,20 +237,12 @@ export default definePlugin({
 
     patches: [
         {
-            find: "\"X-Super-Properties\"",
+            find: '"X-Super-Properties"',
             all: true,
             predicate: () => settings.store.spoofClientBuild,
             replacement: {
                 match: /(\i)\.set\("X-Super-Properties",(\i)\)/,
-                replace: "$1.set(\"X-Super-Properties\",$self.superProps($1.url,$1.method,$2))",
-            },
-        },
-        {
-            find: "client_build_number",
-            predicate: () => settings.store.spoofClientBuild,
-            replacement: {
-                match: /isNaN\((\i)=parseInt\("\d+",10\)\)\|\|\((\i)\.client_build_number=\1\)/,
-                replace: `isNaN($1=parseInt("${SPOOF_BUILD}",10))||($2.client_build_number=$1)`,
+                replace: '$1.set("X-Super-Properties",$self.superProps($1.url,$1.method,$2))',
             },
         },
         {

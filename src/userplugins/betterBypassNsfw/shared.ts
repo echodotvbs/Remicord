@@ -17,9 +17,7 @@ export const ADULT = 3;
 export const PREDICTED_ADULT = 30;
 
 export const GATED_RE =
-    /\/(?:channels|guilds)\/\d+|users\/@me\/settings|invites\/|voice-states|messages\/search|activities|applications\/\d+\/activity/;
-
-export const SUPER_PROPERTIES_OVERRIDE = { client_build_number: SPOOF_BUILD };
+    /\/(?:channels|guilds)\/\d+|users\/@me\/settings|invites\/|voice-states|messages\/search/;
 
 export function buildSuperProperties(base: Record<string, unknown>, build: number = SPOOF_BUILD): Record<string, unknown> {
     return { ...base, client_build_number: build };
