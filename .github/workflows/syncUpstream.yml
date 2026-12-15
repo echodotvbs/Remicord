@@ -45,11 +45,13 @@ jobs:
                       fi
 
                       git checkout --theirs pnpm-lock.yaml && git add pnpm-lock.yaml
-                     git checkout --ours README.md 2>/dev/null && git add README.md
                   fi
 
                   git diff --cached --name-only --diff-filter=A HEAD -- .github/workflows | xargs -r git rm -qf
                   git checkout HEAD -- .github/workflows
+
+                  git checkout HEAD -- '*.md'
+                  git diff --cached --name-only --diff-filter=AU HEAD -- '*.md' | xargs -r git rm -qf
 
                   unresolved=$(git diff --name-only --diff-filter=U)
                   if [ -n "$unresolved" ]; then
