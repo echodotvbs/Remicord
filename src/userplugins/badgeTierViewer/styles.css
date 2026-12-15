@@ -1,0 +1,103 @@
+.vc-btv-hero {
+    position: relative;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    /* room around the art and eye button when a tier pick scrolls it back into view */
+    scroll-margin: 16px 0;
+}
+
+.vc-btv-hero-locked img {
+    filter: grayscale(1) brightness(0.55);
+    opacity: 0.6;
+}
+
+.vc-btv-lock {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 60%);
+    color: #fff;
+    pointer-events: none;
+}
+
+.vc-btv-eye {
+    position: absolute;
+    top: 0;
+    right: -34px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--background-mod-normal);
+    color: var(--interactive-icon-default);
+    cursor: pointer;
+}
+
+.vc-btv-eye:hover {
+    color: var(--interactive-icon-hover);
+    background: var(--background-mod-strong);
+}
+
+.vc-btv-eye[aria-pressed="true"] {
+    color: var(--text-brand);
+}
+
+.vc-btv-eye:focus-visible,
+.vc-btv-tier-button:focus-visible {
+    outline: 2px solid var(--focus-primary);
+    outline-offset: 2px;
+}
+
+[data-btv-tier] {
+    position: relative;
+    border-radius: 8px;
+}
+
+.vc-btv-tier-button {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    cursor: pointer;
+}
+
+[data-btv-tier]:hover {
+    background: var(--background-mod-subtle);
+}
+
+[data-btv-selected="true"] {
+    background: var(--background-mod-normal);
+    box-shadow: inset 0 0 0 2px var(--text-brand);
+}
+
+.vc-btv-eye-idle {
+    opacity: 0.45;
+}
+
+.vc-btv-eye-idle:hover {
+    opacity: 0.8;
+}
+
+.vc-btv-hint {
+    margin-bottom: 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-muted);
+}
+
+/* a status-row item that wrapped onto a new line: hide the dot in front of it (marked by NeedText) */
+[data-btv-line-start] > [class*="badgeAccessoryDot_"] {
+    visibility: hidden;
+}
