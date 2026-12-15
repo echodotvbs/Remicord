@@ -79,4 +79,10 @@ pnpm inject
 ```
 and follow the onscreen instructions.
 
+# To update Cordmuffin's plugins
+Just run:
+```powershell
+pnpm updateuserp
+```
+
 Thats it i think. (if you cant follow these instructions, just give up)
