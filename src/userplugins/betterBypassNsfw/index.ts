@@ -176,6 +176,7 @@ export default definePlugin({
     name: "BetterNsfwBypass",
     description: "Allows you to access SOME of the NSFW content without setting/verifying your age",
     authors: [{ name: "echo.vbs", id: 1465212998065852447n }, { name: "Mally", id: 1473303254287913122n }, Devs.Ven],
+    requiresRestart: true,
     tags: ["Appearance", "Media", "Customisation", "Utility"],
     settings,
     managedStyle,
