@@ -193,8 +193,8 @@ async function requestFreshUrl(url: URL) {
 }
 
 function toShareUrl(url: URL) {
-    const host = IMAGE_FILE.test(url.pathname) ? "media.discordapp.net" : "cdn.discordapp.com";
-    const link = new URL(url.pathname, `https://${host}`);
+    // media.discordapp.net links can't be downloaded from the embed, cdn ones still preview fine
+    const link = new URL(url.pathname, "https://cdn.discordapp.com");
 
     // drops resize/format params so the link points to the original file
     for (const key of ["ex", "is", "hm"]) {
